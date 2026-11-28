@@ -13,30 +13,31 @@ Unit handling (the risk rules use mph and inches per hour):
 
 import logging
 import time
+from bisect import bisect_left
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from datetime import datetime, timezone
-# renamed so it can't clash with the `time` module (sleep)
-from datetime import time as day_time
+from datetime import time as day_time   # renamed so it can't clash with the `time` module (sleep)
 
 import requests
 from django.conf import settings
 from django.core.cache import cache
 
-from .errors import WeatherError
+from .errors import WeatherError, WeatherRateLimited
 
 OPEN_METEO_URL = "https://api.open-meteo.com/v1/forecast"
 POINTS_PER_REQUEST = 50
-CACHE_SECONDS = 30 * 60
+CACHE_SECONDS = 2 * 60 * 60     # forecasts only change hourly, so 2 h is safe and saves API calls
 TIMEOUT = 20
 ATTEMPTS = 3
 RETRY_PAUSE_S = 1.0
 RETRY_STATUSES = (429, 500, 502, 503, 504)
 
-# warnings show up in the Django terminal
-logger = logging.getLogger(__name__)
+logger = logging.getLogger(__name__)   # warnings show up in the Django terminal
 MM_PER_INCH = 25.4
 CM_PER_INCH = 2.54
+WEATHERAPI_URL = "https://api.weatherapi.com/v1/forecast.json"
+SNOW_TO_WATER_RATIO = 10      # roughly 10 inches of snow melt into 1 inch of water
 
 
 @dataclass
@@ -50,10 +51,8 @@ class HourlySeries:
     def value_at(self, when):
         """(wind, rain, snow) for the hour closest to `when`."""
         hours_since_start = (when - self.start).total_seconds() / 3600
-        # round to nearest hour
-        index = int(hours_since_start + 0.5)
-        index = max(0, min(index, len(self.wind_mph) - 1)
-                    )        # stay inside the data
+        index = int(hours_since_start + 0.5)                       # round to nearest hour
+        index = max(0, min(index, len(self.wind_mph) - 1))        # stay inside the data
         return self.wind_mph[index], self.rain_in_hr[index], self.snow_in_hr[index]
 
 
@@ -67,8 +66,7 @@ def _parse_location(entry, start):
     hourly = entry["hourly"]
     wind = _numbers(hourly[settings.WIND_METRIC])
     # Rain can be "rain" (big weather systems) or "showers" (small storms) - add both.
-    rain_mm = [r + s for r,
-               s in zip(_numbers(hourly["rain"]), _numbers(hourly["showers"]))]
+    rain_mm = [r + s for r, s in zip(_numbers(hourly["rain"]), _numbers(hourly["showers"]))]
     snow_cm = _numbers(hourly["snowfall"])
     return HourlySeries(
         start=start,
@@ -93,42 +91,112 @@ def _request_chunk(chunk, start_date, end_date):
     for attempt in range(1, ATTEMPTS + 1):
         is_last = attempt == ATTEMPTS
         try:
-            response = requests.get(
-                OPEN_METEO_URL, params=params, timeout=TIMEOUT)
+            response = requests.get(OPEN_METEO_URL, params=params, timeout=TIMEOUT)
             data = response.json()
         except (requests.RequestException, ValueError) as error:
-            logger.warning(
-                "Weather request failed (try %s of %s): %s", attempt, ATTEMPTS, error)
+            logger.warning("Weather request failed (try %s of %s): %s", attempt, ATTEMPTS, error)
             if is_last:
-                raise WeatherError(
-                    "The weather service could not be reached. Please try again in a moment.")
+                raise WeatherError("The weather service could not be reached. Please try again in a moment.")
             time.sleep(RETRY_PAUSE_S * attempt)
             continue
 
+        # "Daily/hourly limit exceeded" will not fix itself in a few seconds, so don't retry.
+        if response.status_code == 429 and _is_long_limit(data):
+            raise WeatherRateLimited(
+                "The free weather service has reached its daily limit. It is shared with other "
+                "apps on the same server. Please try again tomorrow."
+            )
+
         if response.status_code in RETRY_STATUSES and not is_last:
-            logger.warning("Weather service answered HTTP %s (try %s of %s)",
-                           response.status_code, attempt, ATTEMPTS)
+            logger.warning("Weather service answered HTTP %s (try %s of %s)", response.status_code, attempt, ATTEMPTS)
             time.sleep(RETRY_PAUSE_S * attempt)
             continue
         break
 
     if response.status_code != 200:
-        reason = data.get("reason", "unknown problem") if isinstance(
-            data, dict) else "unknown problem"
+        reason = data.get("reason", "unknown problem") if isinstance(data, dict) else "unknown problem"
         raise WeatherError(f"Weather service error: {reason}")
 
     # One location -> a dict. Several locations -> a list of dicts.
     entries = data if isinstance(data, list) else [data]
     if len(entries) != len(chunk):
-        raise WeatherError(
-            "The weather service returned data for the wrong number of places.")
+        raise WeatherError("The weather service returned data for the wrong number of places.")
 
     start = datetime.combine(start_date, day_time(0), tzinfo=timezone.utc)
     try:
         return [_parse_location(entry, start) for entry in entries]
     except KeyError:
-        raise WeatherError(
-            "The weather service returned data in an unexpected format.")
+        raise WeatherError("The weather service returned data in an unexpected format.")
+
+
+def _is_long_limit(data):
+    """True when Open-Meteo's 429 message is about the DAILY or HOURLY limit."""
+    reason = data.get("reason", "") if isinstance(data, dict) else ""
+    return any(word in reason.lower() for word in ("daily", "hourly"))
+
+
+def _fetch_open_meteo(points, start_date, end_date):
+    """Main source: Open-Meteo. Returns one HourlySeries per point, same order."""
+    chunks = [points[i:i + POINTS_PER_REQUEST] for i in range(0, len(points), POINTS_PER_REQUEST)]
+    # Download the chunks side by side instead of one after another.
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        per_chunk = list(pool.map(lambda c: _request_chunk(c, start_date, end_date), chunks))
+    return [series for chunk_result in per_chunk for series in chunk_result]
+
+
+def _weatherapi_series(point, start_date, end_date):
+    """
+    Backup source: WeatherAPI.com (one request per location).
+    It gives mph and inches directly, but rain and snow are mixed, so:
+      snow  = snow_cm / 2.54
+      rain  = total precipitation - the water that the snow is worth
+    """
+    today = datetime.now(timezone.utc).date()
+    days = max(1, min(14, (end_date - today).days + 2))
+    params = {"key": settings.WEATHERAPI_KEY, "q": f"{point[0]},{point[1]}",
+              "days": days, "aqi": "no", "alerts": "no"}
+    try:
+        response = requests.get(WEATHERAPI_URL, params=params, timeout=TIMEOUT)
+        data = response.json()
+    except (requests.RequestException, ValueError):
+        raise WeatherError("The backup weather service could not be reached.")
+    if response.status_code != 200:
+        problem = data.get("error", {}).get("message", "unknown problem") if isinstance(data, dict) else "unknown problem"
+        raise WeatherError(f"Backup weather service error: {problem}")
+
+    use_gusts = settings.WIND_METRIC == "wind_gusts_10m"
+    try:
+        by_epoch = {}     # unix time of the hour -> (wind, rain, snow)
+        for day in data["forecast"]["forecastday"]:
+            for hour in day["hour"]:
+                snow_in = (hour.get("snow_cm") or 0) / CM_PER_INCH
+                rain_in = max(0.0, (hour.get("precip_in") or 0) - snow_in / SNOW_TO_WATER_RATIO)
+                wind = hour.get("gust_mph" if use_gusts else "wind_mph") or 0
+                by_epoch[hour["time_epoch"]] = (float(wind), rain_in, snow_in)
+    except (KeyError, TypeError):
+        raise WeatherError("The backup weather service returned data in an unexpected format.")
+    if not by_epoch:
+        raise WeatherError("The backup weather service returned no forecast.")
+
+    # Line the hours up with the same layout Open-Meteo uses: index 0 = midnight UTC of start_date.
+    epochs = sorted(by_epoch)
+    start = datetime.combine(start_date, day_time(0), tzinfo=timezone.utc)
+    first_epoch = int(start.timestamp())
+    winds, rains, snows = [], [], []
+    for i in range((end_date - start_date).days * 24 + 24):
+        wanted = first_epoch + 3600 * i
+        position = bisect_left(epochs, wanted)
+        nearest = min(epochs[max(0, position - 1):position + 1], key=lambda e: abs(e - wanted))
+        wind, rain, snow = by_epoch[nearest]       # hours we don't have borrow the closest one
+        winds.append(wind)
+        rains.append(rain)
+        snows.append(snow)
+    return HourlySeries(start, winds, rains, snows)
+
+
+def _fetch_weatherapi(points, start_date, end_date):
+    with ThreadPoolExecutor(max_workers=6) as pool:
+        return list(pool.map(lambda p: _weatherapi_series(p, start_date, end_date), points))
 
 
 def _cache_key(point, start_date, end_date):
@@ -146,25 +214,23 @@ def fetch_hourly(points, start_date, end_date):
 
     found = {}
     missing = []
-    # unique points, order kept
-    for point in dict.fromkeys(rounded):
+    for point in dict.fromkeys(rounded):               # unique points, order kept
         cached = cache.get(_cache_key(point, start_date, end_date))
         if cached is not None:
             found[point] = cached
         else:
             missing.append(point)
 
-    chunks = [missing[i:i + POINTS_PER_REQUEST]
-              for i in range(0, len(missing), POINTS_PER_REQUEST)]
-    if chunks:
-        # Download the chunks side by side instead of one after another.
-        with ThreadPoolExecutor(max_workers=4) as pool:
-            all_series = list(
-                pool.map(lambda c: _request_chunk(c, start_date, end_date), chunks))
-        for chunk, series_list in zip(chunks, all_series):
-            for point, series in zip(chunk, series_list):
-                cache.set(_cache_key(point, start_date, end_date),
-                          series, CACHE_SECONDS)
-                found[point] = series
+    if missing:
+        try:
+            fetched = _fetch_open_meteo(missing, start_date, end_date)
+        except WeatherRateLimited:
+            if not settings.WEATHERAPI_KEY:
+                raise                      # no backup configured: show the friendly message
+            logger.warning("Open-Meteo daily limit reached; using WeatherAPI.com for %s points", len(missing))
+            fetched = _fetch_weatherapi(missing, start_date, end_date)
+        for point, series in zip(missing, fetched):
+            cache.set(_cache_key(point, start_date, end_date), series, CACHE_SECONDS)
+            found[point] = series
 
     return [found[point] for point in rounded]
