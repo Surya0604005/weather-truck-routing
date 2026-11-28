@@ -36,8 +36,7 @@ if os.getenv("RENDER_EXTERNAL_HOSTNAME"):
 INSTALLED_APPS = [
     "django.contrib.contenttypes",
     "django.contrib.auth",      # DRF imports it, even though I don't use logins
-    # lets the React app (another domain) call this API
-    "corsheaders",
+    "corsheaders",              # lets the React app (another domain) call this API
     "rest_framework",
     "trips",                    # my app
 ]
@@ -81,8 +80,7 @@ REST_FRAMEWORK = {
 # ---------------------------------------------------------------------------
 # CORS - which websites may call the API from a browser
 # ---------------------------------------------------------------------------
-CORS_ALLOWED_ORIGINS = env_list(
-    "CORS_ALLOWED_ORIGINS", "http://localhost:5173")
+CORS_ALLOWED_ORIGINS = env_list("CORS_ALLOWED_ORIGINS", "http://localhost:5173")
 
 # ---------------------------------------------------------------------------
 # My own settings for the routing / weather services
@@ -100,6 +98,9 @@ NOMINATIM_USER_AGENT = os.getenv(
 )
 
 WIND_METRIC = os.getenv("WIND_METRIC", "wind_speed_10m")
+# Optional backup weather source, used only when Open-Meteo's free daily limit is reached.
+# Free key (no card) from https://www.weatherapi.com
+WEATHERAPI_KEY = os.getenv("WEATHERAPI_KEY", "")
 
 # ---------------------------------------------------------------------------
 # Logging - print my app's messages (like "weather request failed") in the terminal
