@@ -24,3 +24,7 @@ class RoutingError(TripError):
 
 class WeatherError(TripError):
     status_code = 502          # the weather service failed
+
+
+class WeatherRateLimited(WeatherError):
+    """The free weather service says we used up its daily/hourly allowance."""
