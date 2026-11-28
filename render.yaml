@@ -1,0 +1,24 @@
+# Tells Render how to deploy the Django backend (a "Blueprint").
+# Render reads this file from the repository root and sets everything up.
+services:
+  - type: web
+    name: weather-truck-backend
+    runtime: python
+    plan: free
+    rootDir: backend                      # the Django project lives in /backend
+    buildCommand: pip install -r requirements.txt
+    startCommand: gunicorn config.wsgi --workers 2 --timeout 120
+    healthCheckPath: /api/health/
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.12.3
+      - key: DJANGO_DEBUG
+        value: "0"
+      - key: DJANGO_SECRET_KEY
+        generateValue: true               # Render makes a random secret for you
+      - key: NOMINATIM_USER_AGENT
+        value: weather-truck-routing-demo/1.0 (kattasuryateja19@gmail.com)
+      - key: CORS_ALLOWED_ORIGINS
+        sync: false                       # Render will ask you for this (your Vercel address)
+      - key: HERE_API_KEY
+        sync: false                       # optional: Render will ask; leave empty to use OSRM
