@@ -214,22 +214,3 @@ different enough and not more than 60% slower.
 * Heat blobs from nearby points add together, so a dense cluster of Moderate points can look hotter than any
   single point. The checkpoint colours and the route cards are the precise numbers, the heatmap is the overview.
 * Times in the UI are shown in the viewer's own time zone, not the time zone of each checkpoint.
-
----
-
-## Deploy
-
-**Backend on Render** (free web service)
-* New Web Service, connect the GitHub repo, **Root Directory** `backend`
-* Build command: `pip install -r requirements.txt`
-* Start command: `gunicorn config.wsgi --workers 2 --timeout 120`
-  (the longer timeout leaves room for the detour logic on long trips)
-* Environment: `DJANGO_DEBUG=0`, `DJANGO_SECRET_KEY=<long random text>`,
-  `CORS_ALLOWED_ORIGINS=https://<your-frontend>.vercel.app`, `NOMINATIM_USER_AGENT=...`, optional `HERE_API_KEY`
-* Render adds its own hostname to `ALLOWED_HOSTS` automatically. Free services sleep when idle, so the first
-  request after a break can take about a minute.
-
-**Frontend on Vercel**
-* Import the repo, **Root Directory** `frontend` (the Vite preset is detected automatically)
-* Environment variable: `VITE_API_URL=https://<your-backend>.onrender.com` (no trailing slash)
-* Deploy, then put the Vercel URL into the backend's `CORS_ALLOWED_ORIGINS` and redeploy the backend.
