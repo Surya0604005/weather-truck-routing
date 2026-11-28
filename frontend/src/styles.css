@@ -1,0 +1,234 @@
+/* ---------- design tokens ---------- */
+:root {
+  --ink: #14283b;          /* deep navy: text and the main button */
+  --ink-soft: #4b5f73;     /* secondary text */
+  --paper: #edf1f4;        /* page background, a cool light slate */
+  --panel: #ffffff;
+  --line: #d3dce4;
+  --field-border: #b9c6d2;
+  --focus: #2563eb;
+  font-family: "Barlow", system-ui, -apple-system, "Segoe UI", sans-serif;
+  color: var(--ink);
+}
+
+* { box-sizing: border-box; }
+html, body, #root { height: 100%; margin: 0; }
+body { background: var(--paper); font-size: 15px; line-height: 1.4; }
+
+h1, h2 { margin: 0; font-family: "Barlow Condensed", "Barlow", sans-serif; font-weight: 700; }
+:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+
+/* ---------- page layout: sidebar on the left, map on the right ---------- */
+.app { display: grid; grid-template-columns: 440px 1fr; height: 100vh; height: 100dvh; }
+
+.sidebar {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 20px 20px 48px;
+  overflow-y: auto;
+  border-right: 1px solid var(--line);
+}
+
+.map-wrap { position: relative; min-height: 0; }
+.map { height: 100%; width: 100%; }
+
+/* ---------- header ---------- */
+.brand h1 { font-size: 32px; line-height: 1.05; }
+.brand p { margin: 6px 0 0; color: var(--ink-soft); }
+
+/* ---------- form ---------- */
+.trip-form {
+  display: grid;
+  gap: 12px;
+  padding: 16px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+.trip-form label, .interval legend { display: block; font-size: 13px; font-weight: 600; }
+.trip-form input:not([type="radio"]) {
+  display: block;
+  width: 100%;
+  margin-top: 4px;
+  padding: 9px 10px;
+  font: inherit;
+  font-size: 16px;
+  font-weight: 400;
+  color: var(--ink);
+  background: #fff;
+  border: 1px solid var(--field-border);
+  border-radius: 6px;
+}
+.form-row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+
+.interval { margin: 0; padding: 0; border: 0; }
+.segmented {
+  display: flex;
+  margin-top: 4px;
+  border: 1px solid var(--field-border);
+  border-radius: 6px;
+  overflow: hidden;
+}
+.segmented label {
+  position: relative;
+  flex: 1;
+  padding: 8px 0;
+  text-align: center;
+  font-weight: 500;
+  cursor: pointer;
+}
+.segmented label + label { border-left: 1px solid var(--field-border); }
+.segmented label.active { background: var(--ink); color: #fff; }
+/* the real radio button is invisible but still focusable with the keyboard */
+.segmented input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
+.segmented label:focus-within { outline: 3px solid var(--focus); outline-offset: -3px; }
+
+button.primary {
+  padding: 12px;
+  font: inherit;
+  font-size: 16px;
+  font-weight: 600;
+  color: #fff;
+  background: var(--ink);
+  border: 0;
+  border-radius: 6px;
+  cursor: pointer;
+}
+button.primary:disabled { opacity: 0.65; cursor: progress; }
+
+/* ---------- messages ---------- */
+.empty { margin: 0; color: var(--ink-soft); }
+.notice {
+  padding: 10px 12px;
+  font-size: 14px;
+  background: #fff8db;
+  border-left: 4px solid #e3b505;
+  border-radius: 4px;
+}
+.notice-error { background: #fdecee; border-left-color: #d6303f; }
+
+.recommendation { padding: 14px 16px; color: #fff; background: var(--ink); border-radius: 8px; }
+.recommendation h2 { font-size: 24px; }
+.recommendation p { margin: 4px 0 0; }
+
+/* ---------- legend ---------- */
+.legend { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 13px; }
+.legend-item { display: inline-flex; align-items: center; gap: 5px; }
+.legend-item i { display: inline-block; width: 11px; height: 11px; border-radius: 2px; }
+
+/* ---------- route cards ---------- */
+.route-list { display: grid; gap: 10px; }
+
+.route-card {
+  display: block;
+  width: 100%;
+  padding: 14px;
+  text-align: left;
+  font: inherit;
+  color: inherit;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  cursor: pointer;
+}
+.route-card:hover { border-color: #8fa3b5; }
+.route-card.selected { border-color: var(--ink); box-shadow: 0 0 0 2px var(--ink); }
+
+.route-head { display: flex; align-items: center; gap: 10px; }
+.route-badge {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  font-family: "Barlow Condensed", sans-serif;
+  font-size: 19px;
+  font-weight: 700;
+  color: #fff;
+  border-radius: 50%;
+  flex: none;
+}
+.route-title strong { font-size: 17px; }
+.via { display: block; font-size: 13px; color: var(--ink-soft); }
+.tag-best {
+  margin-left: auto;
+  padding: 3px 9px;
+  font-size: 12px;
+  font-weight: 600;
+  color: #12663a;
+  background: #ddf3e6;
+  border-radius: 999px;
+}
+
+.route-numbers { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 12px 0; }
+.route-numbers b { display: block; font-family: "Barlow Condensed", sans-serif; font-size: 19px; line-height: 1.15; }
+.route-numbers span { font-size: 12px; color: var(--ink-soft); }
+
+/* the stacked "miles at each risk level" bar */
+.risk-bar { display: flex; height: 12px; overflow: hidden; background: #e4eaf0; border-radius: 3px; }
+.risk-bar span { display: block; height: 100%; }
+
+.route-risk { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; margin-top: 10px; font-size: 13px; }
+.route-risk b { font-weight: 600; }
+
+.chip { display: inline-block; padding: 2px 8px; font-size: 12px; font-weight: 600; border-radius: 4px; white-space: nowrap; }
+.route-risk .chip { margin-left: auto; }
+
+/* ---------- checkpoint table ---------- */
+.checkpoints h2 { margin-bottom: 8px; font-size: 21px; }
+.table-scroll {
+  max-height: 340px;
+  overflow: auto;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+table { width: 100%; border-collapse: collapse; font-size: 13px; font-variant-numeric: tabular-nums; }
+th { position: sticky; top: 0; padding: 8px; text-align: left; background: #f5f8fa; border-bottom: 1px solid var(--line); }
+td { padding: 7px 8px; border-top: 1px solid #e6ecf1; white-space: nowrap; }
+
+/* ---------- map extras ---------- */
+.pin span {
+  display: inline-block;
+  padding: 4px 10px;
+  font-size: 12px;
+  font-weight: 600;
+  color: #fff;
+  background: var(--ink);
+  border: 2px solid #fff;
+  border-radius: 4px;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.35);
+}
+.popup { font-family: "Barlow", sans-serif; font-size: 13px; line-height: 1.45; }
+.popup strong { display: block; margin-bottom: 2px; font-size: 14px; }
+.popup-reason { margin-top: 4px; color: #8a1f2b; }
+
+/* the floating time-slider panel */
+.heat-panel {
+  position: absolute;
+  left: 16px;
+  bottom: 24px;
+  z-index: 1000;
+  width: min(470px, calc(100% - 32px));
+  padding: 12px 14px;
+  background: rgba(255, 255, 255, 0.97);
+  border-radius: 8px;
+  box-shadow: 0 2px 12px rgba(20, 40, 59, 0.3);
+}
+.heat-toggles { display: flex; flex-wrap: wrap; gap: 4px 18px; font-size: 13px; font-weight: 500; }
+.heat-toggles input { margin-right: 6px; }
+.heat-status { margin: 10px 0 0; font-size: 13px; color: var(--ink-soft); }
+.heat-error { color: #8a1f2b; }
+button.link { padding: 0; font: inherit; color: var(--focus); text-decoration: underline; background: none; border: 0; cursor: pointer; }
+
+.slider-head { display: flex; justify-content: space-between; gap: 12px; margin-top: 10px; font-size: 13px; }
+.heat-panel input[type="range"] { width: 100%; margin: 6px 0; accent-color: var(--ink); }
+.heat-key { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--ink-soft); }
+.heat-key i { flex: 1; height: 8px; border-radius: 4px; }
+
+/* ---------- small screens: stack the map under the sidebar ---------- */
+@media (max-width: 900px) {
+  .app { display: block; height: auto; }
+  .sidebar { overflow: visible; border-right: 0; }
+  .map-wrap { height: 75vh; }
+}
